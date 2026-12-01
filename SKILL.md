@@ -1,7 +1,7 @@
 ---
 name: msrc-process-agent
 description: Self-sufficient end-to-end MSRC process agent for USO security fixes across all supported platforms (undocked and docked). Handles IcM intake, code porting, containment metadata, bug field management, PR creation, build, validation, and duplicate verification.
-version: 2026.11.27.1
+version: 2026.12.01.1
 ---
 
 # MSRC Process Agent
@@ -891,6 +891,36 @@ Using the data gathered, build the full HTML table per §7:
 | **Regression** | Default: "No" (override only if user says otherwise) |
 | **Release notes** | Default: empty (unless Rel Note field == Yes) |
 | **ENS fields** | Default: all "No" (unless user specifies otherwise) |
+
+**⚠️ MANDATORY FORMAT ENFORCEMENT (learned from MSRC-156290 — template was filled with wrong HTML format, requiring a full re-write of all 5 bugs):**
+
+> The template HTML MUST use the **exact §7 structure**: a 2-column `<table>` with specific CSS border styles, `<div>` content tags, `<p>` with Aptos font for labels, section separator rows, and literal `•` bullets. **Do NOT use generic HTML** (`<h2>`, `<h3>`, `<ul>/<li>`, `<table border=1>`, or any simplified markup). ADO renders these differently and the result looks broken.
+
+**Self-check procedure — run before every template write:**
+```
+For the HTML I'm about to write to ReproSteps:
+  ☐ Uses <table width="100%" style="border-collapse:collapse;"> (NOT <table border=1>)
+  ☐ Header row has gray background with <b> template title
+  ☐ Version row present ("Version 2022.1.04")
+  ☐ Section separators use rgb(221,221,221) for Case Details, rgb(204,204,204) for Comms/ENS
+  ☐ Label cells use: border-width:medium 1pt 1pt;border-style:none solid solid;...
+  ☐ Content cells use: border-width:medium 1pt 1pt medium;border-style:none solid solid none;...
+  ☐ All label text wrapped in <p style="margin:0cm 0cm 8pt;font-size:11pt;font-family:Aptos, sans-serif;">
+  ☐ Content uses <div> tags (NOT <ul>/<li> or <p> for content blocks)
+  ☐ Bullets use literal • character in <div> (NOT <li>)
+  ☐ No <h2>, <h3>, or any heading tags anywhere in the template
+  ☐ 3-column sub-table present for "Changes Outside Component Area"
+  ☐ ENS section header is "ENS-Specific Sec Questions" with all 6 fields
+```
+
+**Anti-pattern (what MSRC-156290 did WRONG):**
+```
+❌ WRONG: Used <h2>Case Details</h2> and <table border=1> with <ul><li> bullets
+   Result: All 5 bugs had wrong format, required full re-write
+
+✅ CORRECT: Use exact §7 CSS styles, <div> content, <p> Aptos labels, • bullets
+   Result: Template renders correctly in ADO, matches official format
+```
 
 **For multi-MSRC bugs**: follow the multi-MSRC formatting rules in §7:
 - Separate sub-headings per MSRC in Attack Scenario
