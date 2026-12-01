@@ -740,7 +740,7 @@ foreach ($entry in $updateMap.GetEnumerator()) {
     $ps = [powershell]::Create().AddScript({
         param($bugId, $patchBody, $tkn)
         Invoke-RestMethod -Uri "https://dev.azure.com/microsoft/OS/_apis/wit/workitems/${bugId}?api-version=7.1" `
-            -Method Patch -Body $patchBody -ContentType "application/json-patch+json" `
+            -Method Patch -Body ([System.Text.Encoding]::UTF8.GetBytes($patchBody)) -ContentType "application/json-patch+json" `
             -Headers @{ Authorization = "Bearer $tkn" }
     }).AddArgument($entry.Key).AddArgument($entry.Value).AddArgument($token)
     $ps.RunspacePool = $runspacePool
@@ -752,6 +752,58 @@ $runspacePool.Close()
 ```
 
 **Benchmarked**: 22 bugs in **1.2s** (54ms/bug) vs ~66s sequential (~3s/bug).
+
+### PowerShell JSON Serialization Gotchas (MANDATORY knowledge)
+
+> **⚠️ MSRC-155686 had all 12 bug template updates fail with 400 Bad Request because of this issue. These rules prevent it.**
+
+**1. Single-element array unwrapping — ADO JSON Patch requires `[...]`**
+
+PowerShell's pipeline **automatically unwraps** single-element arrays. This silently converts a valid JSON Patch array into a bare object, which ADO rejects.
+
+```powershell
+# ❌ WRONG — pipeline unwraps the array → sends {"op":"add",...} → 400 Bad Request
+@( @{ op="add"; path="/fields/..."; value="..." } ) | ConvertTo-Json -Depth 3
+
+# ✅ CORRECT — -InputObject preserves the array → sends [{"op":"add",...}]
+$patchOp = @{ op="add"; path="/fields/..."; value="..." }
+ConvertTo-Json -InputObject @(,$patchOp) -Depth 3 -Compress
+```
+
+**Rule:** For ANY `application/json-patch+json` body, ALWAYS use `ConvertTo-Json -InputObject @(,$op)`, NEVER pipe through `|`.
+
+**2. UTF-8 encoding for HTML bodies**
+
+When the patch value contains HTML (e.g., ReproSteps), pass UTF-8 bytes to `Invoke-RestMethod` to avoid encoding corruption:
+
+```powershell
+# ✅ CORRECT — explicit UTF-8 encoding
+Invoke-RestMethod ... -Body ([System.Text.Encoding]::UTF8.GetBytes($jsonBody))
+
+# ❌ WRONG — may corrupt non-ASCII characters in HTML content
+Invoke-RestMethod ... -Body $jsonBody
+```
+
+**3. String interpolation with backticks**
+
+Never use backticks for line continuation inside double-quoted strings that contain CSS or code — the backtick is PowerShell's escape character and will eat the next character (e.g., `` `b `` = backspace, turning `background` into `ackground`).
+
+```powershell
+# ❌ WRONG — backtick before 'b' eats it → "ackground:rgb(221,221,221)"
+$css = "$versionCss`background:rgb(221, 221, 221);"
+
+# ✅ CORRECT — use string concatenation or define the full string directly
+$css = $versionCss + "background:rgb(221, 221, 221);"
+$css = "${versionCss}background:rgb(221, 221, 221);"
+```
+
+**Self-check before every ADO REST PATCH:**
+```
+☐ JSON body starts with [ (array), not { (object)
+☐ Body is UTF-8 encoded for HTML content
+☐ No backtick interpolation near CSS/code identifiers
+☐ Test with ONE bug first before bulk write
+```
 
 ### Duplicate Resolution Patch Body
 
